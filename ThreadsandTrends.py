@@ -16,7 +16,7 @@ except ImportError:
 
 # ---------------- settings ----------------
 # NOTE: change these numbers to match the appendices in the project instructions
-# each item is [item name, cost per item, sale price]
+# each item is [item name, cost per item (what the store pays), sale price (what the customer pays)]
 ITEMS = [
     ["T-Shirt", 6.00, 18.00],
     ["Jeans", 18.00, 45.00],
@@ -41,9 +41,13 @@ DATA_FOLDER = os.path.dirname(os.path.abspath(__file__))
 DATABASE_FILE = os.path.join(DATA_FOLDER, "threads_and_trends.db")
 
 locations = []
-# each transaction is [date, location, type, item, quantity, unit price, total]
+# each transaction is [date, location, type, item, quantity, unit price, total, id]
 # type is either "Purchase" (restocking) or "Sale"
+# id is the record's id number in the database
 transactions = []
+
+# the id of the record being edited, or None when nothing is being edited
+editing_id = None
 
 
 # ---------------- database functions ----------------
@@ -75,7 +79,7 @@ def load_data():
     for row in cursor.fetchall():
         locations.append(row[0])
 
-    cursor.execute("SELECT date, location, type, item, quantity, unit_price, total FROM transactions ORDER BY id")
+    cursor.execute("SELECT date, location, type, item, quantity, unit_price, total, id FROM transactions ORDER BY id")
     for row in cursor.fetchall():
         transactions.append(list(row))
 
@@ -91,10 +95,32 @@ def save_location(name):
 
 
 def save_transaction(t):
+    # saves a new transaction and returns the id number the database gave it
     conn = sqlite3.connect(DATABASE_FILE)
     cursor = conn.cursor()
     cursor.execute("""INSERT INTO transactions (date, location, type, item, quantity, unit_price, total)
-                      VALUES (?, ?, ?, ?, ?, ?, ?)""", t)
+                      VALUES (?, ?, ?, ?, ?, ?, ?)""", t[0:7])
+    new_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    return new_id
+
+
+def update_transaction(t):
+    # saves the changes to a transaction that is already in the database
+    conn = sqlite3.connect(DATABASE_FILE)
+    cursor = conn.cursor()
+    cursor.execute("""UPDATE transactions
+                      SET date = ?, location = ?, type = ?, item = ?, quantity = ?, unit_price = ?, total = ?
+                      WHERE id = ?""", t)
+    conn.commit()
+    conn.close()
+
+
+def delete_transaction(trans_id):
+    conn = sqlite3.connect(DATABASE_FILE)
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM transactions WHERE id = ?", (trans_id,))
     conn.commit()
     conn.close()
 
@@ -113,6 +139,13 @@ def get_item_names():
     return names
 
 
+def find_transaction(trans_id):
+    for t in transactions:
+        if t[7] == trans_id:
+            return t
+    return None
+
+
 def find_item(name):
     for item in ITEMS:
         if item[0] == name:
@@ -120,10 +153,13 @@ def find_item(name):
     return None
 
 
-def get_on_hand(location, item_name):
+def get_on_hand(location, item_name, trans_list=None):
     # purchases add to the inventory and sales take away from it
+    # trans_list lets us test a change before saving it; normally it's every transaction
+    if trans_list is None:
+        trans_list = transactions
     quantity = 0
-    for t in transactions:
+    for t in trans_list:
         if t[1] == location and t[3] == item_name:
             if t[2] == "Purchase":
                 quantity += t[4]
@@ -206,7 +242,8 @@ def update_location_lists():
 
 
 # ---------------- transactions tab ----------------
-def record(trans_type):
+def read_form():
+    # checks the form and returns [location, date, item name, quantity], or None if something is wrong
     location = trans_location_box.get()
     date = clean_date(date_entry.get().strip())
     item_name = item_box.get()
@@ -214,29 +251,41 @@ def record(trans_type):
 
     if location == "":
         messagebox.showerror("Error", "Pick a location first! (Add one on the Locations tab)")
-        return
+        return None
 
     if date == "":
         messagebox.showerror("Error", "Date must be in the form YYYY-MM-DD!")
-        return
+        return None
 
     if item_name == "":
         messagebox.showerror("Error", "Pick a clothing item!")
-        return
+        return None
 
     if quantity == "":
         messagebox.showerror("Error", "Quantity can't be blank!")
-        return
+        return None
 
     try:
         quantity = int(quantity)
     except ValueError:
         messagebox.showerror("Error", "Quantity must be a whole number!")
-        return
+        return None
 
     if quantity <= 0:
         messagebox.showerror("Error", "Quantity must be a positive number!")
+        return None
+
+    return [location, date, item_name, quantity]
+
+
+def record(trans_type):
+    form = read_form()
+    if form is None:
         return
+    location = form[0]
+    date = form[1]
+    item_name = form[2]
+    quantity = form[3]
 
     item = find_item(item_name)
 
@@ -251,8 +300,9 @@ def record(trans_type):
 
     total = round(quantity * unit_price, 2)
     t = [date, location, trans_type, item_name, quantity, unit_price, total]
+    new_id = save_transaction(t)
+    t.append(new_id)
     transactions.append(t)
-    save_transaction(t)
 
     quantity_entry.delete(0, tk.END)
     quantity_entry.focus()
@@ -262,9 +312,7 @@ def record(trans_type):
     else:
         status_label.config(text="Sold " + str(quantity) + " " + item_name + " at " + location + " for " + format_money(total))
 
-    update_on_hand()
-    show_transactions()
-    show_inventory()
+    refresh_all()
 
 
 def purchase():
@@ -293,9 +341,149 @@ def show_transactions():
         trans_tree.delete(row)
 
     # newest transactions at the top
+    # each row's iid is the record's id, so we know which record is selected
     for i in range(len(transactions) - 1, -1, -1):
         t = transactions[i]
-        trans_tree.insert("", tk.END, values=(t[0], t[1], t[2], t[3], t[4], format_money(t[5]), format_money(t[6])))
+        trans_tree.insert("", tk.END, iid=str(t[7]), values=(t[0], t[1], t[2], t[3], t[4], format_money(t[5]), format_money(t[6])))
+
+
+def refresh_all():
+    update_on_hand()
+    show_transactions()
+    show_inventory()
+
+
+def describe(t):
+    # a short description of a record, used in messages
+    return t[2] + " on " + t[0] + ": " + str(t[4]) + " " + t[3] + " at " + t[1] + " (" + format_money(t[6]) + ")"
+
+
+def get_selected_record():
+    selected = trans_tree.selection()
+    if len(selected) == 0:
+        messagebox.showerror("Error", "Click a record in the list first!")
+        return None
+    return find_transaction(int(selected[0]))
+
+
+def stock_ok(old, new):
+    # checks that a change doesn't leave a store with less than 0 of an item
+    # old is the record before the change, new is the record after (None when deleting)
+    test_list = []
+    for t in transactions:
+        if t[7] == old[7]:
+            if new is not None:
+                test_list.append(new)
+        else:
+            test_list.append(t)
+
+    # check the old store and item, and the new ones if they changed
+    checks = [[old[1], old[3]]]
+    if new is not None:
+        checks.append([new[1], new[3]])
+
+    for check in checks:
+        on_hand = get_on_hand(check[0], check[1], test_list)
+        if on_hand < 0:
+            messagebox.showerror("Error", "That change would leave " + check[0] + " with " + str(on_hand) + " " + check[1] + "!\n\nSome of these items have already been sold.")
+            return False
+    return True
+
+
+def delete_record():
+    t = get_selected_record()
+    if t is None:
+        return
+
+    answer = messagebox.askyesno("Delete Record",
+                                 "Are you sure you want to delete this record?\n\n" + describe(t) + "\n\nThis cannot be undone.",
+                                 icon="warning")
+    if not answer:
+        return
+
+    if not stock_ok(t, None):
+        return
+
+    delete_transaction(t[7])
+    transactions.remove(t)
+
+    if editing_id == t[7]:
+        cancel_edit()
+
+    status_label.config(text="Deleted " + describe(t))
+    refresh_all()
+
+
+def edit_record():
+    global editing_id
+    t = get_selected_record()
+    if t is None:
+        return
+
+    # put the record's values in the form
+    trans_location_box.set(t[1])
+    date_entry.delete(0, tk.END)
+    date_entry.insert(0, t[0])
+    item_box.set(t[3])
+    quantity_entry.delete(0, tk.END)
+    quantity_entry.insert(0, str(t[4]))
+
+    editing_id = t[7]
+    purchase_button.config(state="disabled")
+    sale_button.config(state="disabled")
+    save_button.config(state="normal")
+    cancel_button.config(state="normal")
+    status_label.config(text="Editing " + describe(t) + ". Change the fields, then click Save Changes.", fg="blue")
+    update_on_hand()
+
+
+def save_changes():
+    old = find_transaction(editing_id)
+    if old is None:
+        cancel_edit()
+        return
+
+    form = read_form()
+    if form is None:
+        return
+    location = form[0]
+    date = form[1]
+    item_name = form[2]
+    quantity = form[3]
+
+    # the type stays the same; keep the saved price unless the item changed
+    if item_name == old[3]:
+        unit_price = old[5]
+    elif old[2] == "Purchase":
+        unit_price = find_item(item_name)[1]
+    else:
+        unit_price = find_item(item_name)[2]
+
+    total = round(quantity * unit_price, 2)
+    new = [date, location, old[2], item_name, quantity, unit_price, total, old[7]]
+
+    if not stock_ok(old, new):
+        return
+
+    update_transaction(new)
+    for i in range(len(transactions)):
+        if transactions[i][7] == old[7]:
+            transactions[i] = new
+
+    cancel_edit()
+    status_label.config(text="Saved changes: " + describe(new))
+    refresh_all()
+
+
+def cancel_edit():
+    global editing_id
+    editing_id = None
+    quantity_entry.delete(0, tk.END)
+    purchase_button.config(state="normal")
+    sale_button.config(state="normal")
+    save_button.config(state="disabled")
+    cancel_button.config(state="disabled")
+    status_label.config(text="", fg="green")
 
 
 def set_today():
@@ -576,16 +764,28 @@ on_hand_label.grid(row=4, column=1, sticky="w", padx=5)
 
 button_frame = tk.Frame(trans_input_frame)
 button_frame.grid(row=5, column=1, sticky="w", pady=5)
-tk.Button(button_frame, text="Restock (Purchase)", width=18, command=purchase).pack(side="left", padx=5)
-tk.Button(button_frame, text="Record Sale", width=18, command=sale).pack(side="left", padx=5)
+purchase_button = tk.Button(button_frame, text="Restock (Purchase)", width=18, command=purchase)
+purchase_button.pack(side="left", padx=5)
+sale_button = tk.Button(button_frame, text="Record Sale", width=18, command=sale)
+sale_button.pack(side="left", padx=5)
+save_button = tk.Button(button_frame, text="Save Changes", width=14, command=save_changes, state="disabled")
+save_button.pack(side="left", padx=5)
+cancel_button = tk.Button(button_frame, text="Cancel Edit", width=12, command=cancel_edit, state="disabled")
+cancel_button.pack(side="left", padx=5)
 
 status_label = tk.Label(trans_input_frame, text="", fg="green")
 status_label.grid(row=6, column=0, columnspan=3, sticky="w")
 
+record_buttons_frame = tk.Frame(trans_tab)
+record_buttons_frame.pack(fill="x", padx=10)
+tk.Label(record_buttons_frame, text="Made a mistake? Click a record below, then:").pack(side="left")
+tk.Button(record_buttons_frame, text="Edit Selected", command=edit_record).pack(side="left", padx=5)
+tk.Button(record_buttons_frame, text="Delete Selected", command=delete_record).pack(side="left")
+
 trans_tree_frame = tk.Frame(trans_tab)
 trans_tree_frame.pack(fill="both", expand=True, padx=10, pady=5)
 
-trans_tree = ttk.Treeview(trans_tree_frame, columns=("Date", "Location", "Type", "Item", "Qty", "Unit", "Total"), show="headings")
+trans_tree = ttk.Treeview(trans_tree_frame, columns=("Date", "Location", "Type", "Item", "Qty", "Unit", "Total"), show="headings", selectmode="browse")
 trans_tree.heading("Date", text="Date")
 trans_tree.heading("Location", text="Location")
 trans_tree.heading("Type", text="Type")
