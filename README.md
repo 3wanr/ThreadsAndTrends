@@ -9,6 +9,7 @@ Built in Python with tkinter for the window and SQLite for saving data. Made for
 - **Multiple locations.** Each store has its own inventory and financial records.
 - **Weekly restocking.** Recording a purchase adds to the store's inventory and to its expenses, at cost.
 - **Daily sales.** Recording a sale takes from inventory and adds to sales revenue, at the sale price. A store can't sell more than it has in stock.
+- **Fix mistakes.** Edit or delete any restock or sale. Deleting asks for confirmation, and no change can leave a store with less than zero of an item.
 - **Inventory view.** Shows what each store has on hand and what that stock is worth at cost. Can be filtered by location.
 - **Monthly income statement.** Shows sales revenue, inventory purchases, fixed expenses (rent, utilities, labor, equipment lease), total expenses and net income. Has a column for each location plus a company total.
 - **Items sold report.** Shows how many of each item every store sold, by month or for all time, with best sellers first.
@@ -41,8 +42,8 @@ Built in Python with tkinter for the window and SQLite for saving data. Made for
 3. Clone or download this repository:
 
    ```bash
-   git https://github.com/3wanr/ThreadsAndTrends
-   cd ThreadsAndsTrends
+   git clone https://github.com/3wanr/ThreadsAndTrends.git
+   cd ThreadsAndTrends
    ```
 
 ## Running the program
@@ -63,6 +64,7 @@ The first time it runs, the program creates `threads_and_trends.db` in the same 
 
 1. **Locations tab:** add each store.
 2. **Restock / Sales tab:** choose a location, date (YYYY-MM-DD), item and quantity. Then click **Restock (Purchase)** or **Record Sale**.
+   - **To fix a mistake,** click the record in the list, then click **Edit Selected** (change the fields, then **Save Changes**) or **Delete Selected** (confirm in the pop-up; this cannot be undone).
 3. **Inventory tab:** check stock levels for each location.
 4. **Income Statement tab:** enter a month (YYYY-MM), then click **Generate Report** or **Show Chart**.
 5. **Items Sold tab:** enter a month, or leave it blank for all time. Then click **Generate Report** or **Show Chart**.
@@ -120,5 +122,6 @@ threads_and_trends.db
 ## Team
 
 | Name | Role |
+| --- | --- |
 | Ewan | Developer |
 | Carlos | Documentation |
