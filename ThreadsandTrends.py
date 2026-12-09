@@ -16,7 +16,7 @@ except ImportError:
 
 # ---------------- settings ----------------
 # NOTE: change these numbers to match the appendices in the project instructions
-# each item is [item name, cost per item (what the store pays), sale price (what the customer pays)]
+# each item is [item name, cost per item, sale price]
 ITEMS = [
     ["T-Shirt", 6.00, 18.00],
     ["Jeans", 18.00, 45.00],
