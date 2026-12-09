@@ -42,7 +42,7 @@ Built in Python with tkinter for the window and SQLite for saving data. Made for
 
    ```bash
    git https://github.com/3wanr/ThreadsAndTrends
-   cd <ThreadsAndsTrends>
+   cd ThreadsAndsTrends
    ```
 
 ## Running the program
